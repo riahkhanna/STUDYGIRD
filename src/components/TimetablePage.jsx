@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { API_BASE } from '../config/api';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { 
   Plus, Edit2, Trash2, Download, Calendar as CalendarIcon, Clock, 
-  ChevronLeft, ChevronRight, LayoutGrid, ListFilter, Grid, Award, Play, Sparkles, BookOpen
+  ChevronLeft, ChevronRight, LayoutGrid, ListFilter, Grid, Award, Play, Sparkles, MapPin
 } from 'lucide-react';
 import { TimetableModal } from './TimetableModal';
 
@@ -19,6 +20,16 @@ const DAYS = [
 ];
 
 const HOURS = Array.from({ length: 15 }, (_, i) => i + 8); // 08:00 to 22:00
+
+const formatDateKey = (d) => {
+  if (!d) return '';
+  const dateObj = new Date(d);
+  if (isNaN(dateObj.getTime())) return '';
+  const year = dateObj.getFullYear();
+  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
   const { user, token } = useAuth();
@@ -48,8 +59,8 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
     try {
       setLoading(true);
       const [classesRes, examsRes] = await Promise.all([
-        fetch('/api/timetable', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/exams', { headers: { Authorization: `Bearer ${token}` } })
+        fetch(`${API_BASE}/api/timetable`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_BASE}/api/exams`, { headers: { Authorization: `Bearer ${token}` } })
       ]);
 
       if (classesRes.ok) setClasses(await classesRes.json());
@@ -62,11 +73,11 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
   };
 
   const handleDelete = async (id, subjectName) => {
-    const confirmDelete = window.confirm(`Permanently remove "${subjectName}" from your timetable?`);
+    const confirmDelete = window.confirm(`Permanently remove "${subjectName}" from your schedule?`);
     if (!confirmDelete) return;
 
     try {
-      const res = await fetch(`/api/timetable/${id}`, {
+      const res = await fetch(`${API_BASE}/api/timetable/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -84,25 +95,32 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
     }
   };
 
-  const formatDateKey = (d) => {
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+  // Helper to check if an event occurs on a specific date (Respecting non-recurring vs recurring)
+  const isClassOnDate = (c, dateObj) => {
+    const dateStr = formatDateKey(dateObj);
+    const dayOfWeek = dateObj.getDay();
+
+    if (c.repeat_type === 'WEEKLY') {
+      return c.day_of_week === dayOfWeek;
+    }
+
+    if (c.class_date) {
+      return c.class_date === dateStr;
+    }
+
+    return c.day_of_week === dayOfWeek && (!c.class_date || c.class_date === dateStr);
   };
 
-  // Check if a date has classes or exams
+  // Check if a date has classes or exams for side calendar dots & day list
   const getDayEvents = (dateObj) => {
-    const dayOfWeek = dateObj.getDay(); // 0 = Sun, 1 = Mon ...
     const dateStr = formatDateKey(dateObj);
-
-    const dayClasses = classes.filter(c => c.day_of_week === dayOfWeek);
+    const dayClasses = classes.filter(c => isClassOnDate(c, dateObj));
     const dayExams = exams.filter(e => e.exam_date === dateStr);
 
     return { classes: dayClasses, exams: dayExams };
   };
 
-  // Mini Month Calendar Generator (Mon -> Sun 7 columns)
+  // 7-Column Mini Month Calendar Generator
   const generateMonthGrid = () => {
     const year = currentMonth.getFullYear();
     const month = currentMonth.getMonth();
@@ -110,27 +128,23 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
     const firstDayOfMonth = new Date(year, month, 1);
     const lastDayOfMonth = new Date(year, month + 1, 0);
 
-    // Convert JS Sunday = 0 to Monday = 0 format
     let startDay = firstDayOfMonth.getDay() - 1;
     if (startDay < 0) startDay = 6;
 
     const daysInMonth = lastDayOfMonth.getDate();
     const cells = [];
 
-    // Previous month padding days
     const prevMonthLastDay = new Date(year, month, 0).getDate();
     for (let i = startDay - 1; i >= 0; i--) {
       const d = new Date(year, month - 1, prevMonthLastDay - i);
       cells.push({ date: d, isCurrentMonth: false });
     }
 
-    // Current month days
     for (let day = 1; day <= daysInMonth; day++) {
       const d = new Date(year, month, day);
       cells.push({ date: d, isCurrentMonth: true });
     }
 
-    // Next month padding days to fill 7 columns
     const totalCells = Math.ceil(cells.length / 7) * 7;
     for (let day = 1; cells.length < totalCells; day++) {
       const d = new Date(year, month + 1, day);
@@ -140,11 +154,31 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
     return cells;
   };
 
-  // Today at a glance metrics
-  const selectedDayIndex = selectedDate.getDay();
+  // Calculate Week Column Dates for Week View
+  const getWeekDates = (currentDate) => {
+    const d = new Date(currentDate);
+    const day = d.getDay();
+    const diffToMon = d.getDate() - day + (day === 0 ? -6 : 1);
+    const monday = new Date(d.getFullYear(), d.getMonth(), diffToMon);
+
+    return Array.from({ length: 7 }).map((_, i) => {
+      const dayDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      return {
+        dateObj: dayDate,
+        dateStr: formatDateKey(dayDate),
+        dayName: DAYS[(i + 1) % 7].label,
+        shortName: DAYS[(i + 1) % 7].short,
+        dayOfWeek: dayDate.getDay()
+      };
+    });
+  };
+
+  const weekDates = getWeekDates(selectedDate);
+
+  // Selected Day Classes
   const selectedDateStr = formatDateKey(selectedDate);
   const selectedDayClasses = classes
-    .filter(c => c.day_of_week === selectedDayIndex)
+    .filter(c => isClassOnDate(c, selectedDate))
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
   const selectedDayExams = exams.filter(e => e.exam_date === selectedDateStr);
 
@@ -185,16 +219,16 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
     doc.text(`Generated: ${new Date().toLocaleDateString('en-US')}`, 14, 36);
 
     const tableRows = classes.map(c => [
-      DAYS.find(d => d.value === c.day_of_week)?.label || 'Monday',
+      c.class_date || DAYS.find(d => d.value === c.day_of_week)?.label || 'Monday',
       `${c.start_time} - ${c.end_time}`,
       c.subject,
-      c.teacher || '—',
       c.room || '—',
+      c.repeat_type === 'WEEKLY' ? 'Weekly' : 'One-time'
     ]);
 
     autoTable(doc, {
       startY: 44,
-      head: [['Day of Week', 'Time Slot', 'Subject', 'Instructor', 'Room / Location']],
+      head: [['Date / Day', 'Time Slot', 'Subject', 'Room / Location', 'Schedule Type']],
       body: tableRows,
       theme: 'grid',
       headStyles: { fillColor: [217, 119, 6], textColor: 255, fontStyle: 'bold' },
@@ -279,11 +313,11 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
 
           <button className="btn-primary" onClick={() => {
             setEditingClass(null);
-            setPrefilledData({ day_of_week: selectedDayIndex, start_time: '09:00', end_time: '10:30' });
+            setPrefilledData({ class_date: selectedDateStr, start_time: '09:00', end_time: '10:30' });
             setIsModalOpen(true);
           }}>
             <Plus size={16} />
-            <span>Add Class</span>
+            <span>Add Event</span>
           </button>
         </div>
       </div>
@@ -330,7 +364,7 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
       {/* 3. MAIN WORKSPACE SPLIT (MINI MONTH CALENDAR ON LEFT + MAIN SCHEDULE ON RIGHT) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 320px) 1fr', gap: 24, alignItems: 'start' }}>
         
-        {/* LEFT PANEL: COMPACT MINI MONTH CALENDAR */}
+        {/* LEFT PANEL: COMPACT MINI MONTH CALENDAR WITH EXACT DOT COLORS */}
         <div style={{
           backgroundColor: 'var(--bg-surface)',
           border: '1px solid var(--border-subtle)',
@@ -419,13 +453,13 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
                 >
                   <span>{cell.date.getDate()}</span>
 
-                  {/* Class & Exam Dot Indicators */}
+                  {/* Class & Exam Dot Indicators (🟡 Yellow for Class, 🟢 Green for Exam) */}
                   <div style={{ display: 'flex', gap: 3, position: 'absolute', bottom: 3 }}>
                     {events.classes.length > 0 && (
-                      <span style={{ width: 4, height: 4, borderRadius: '50%', backgroundColor: 'var(--accent-amber)' }} />
+                      <span style={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: '#F59E0B' }} title="Class Event" />
                     )}
                     {events.exams.length > 0 && (
-                      <span style={{ width: 4, height: 4, borderRadius: '50%', backgroundColor: 'var(--accent-teal)' }} />
+                      <span style={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: '#10B981' }} title="Exam Event" />
                     )}
                   </div>
                 </button>
@@ -434,132 +468,186 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
           </div>
 
           {/* Legend */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', borderTop: '1px solid var(--border-subtle)', paddingTop: 12, fontSize: 11, color: 'var(--text-secondary)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', borderTop: '1px solid var(--border-subtle)', paddingTop: 12, fontSize: 12, color: 'var(--text-secondary)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: 'var(--accent-amber)' }} />
-              <span>Classes</span>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#F59E0B' }} />
+              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Class</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: 'var(--accent-teal)' }} />
-              <span>Exams</span>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#10B981' }} />
+              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Exam</span>
             </div>
           </div>
         </div>
 
         {/* RIGHT PANEL: MAIN SCHEDULE WORKSPACE */}
-        <div style={{
-          backgroundColor: 'var(--bg-surface)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-lg)',
-          padding: 24,
-          boxShadow: 'var(--shadow-md)'
-        }}>
-
-          {/* WEEK VIEW (7-COLUMN PLANNER) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          
+          {/* WEEK VIEW (7-DAY CALENDAR GRID WITH TIME SLOTS) */}
           {viewMode === 'week' && (
-            <div style={{ overflowX: 'auto' }}>
-              <div style={{ minWidth: 850, position: 'relative' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '60px repeat(7, 1fr)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 10 }}>
+            <div style={{
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-lg)',
+              padding: 20,
+              overflowX: 'auto'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--accent-amber)' }}>
+                  Weekly Schedule Grid ({weekDates[0].dateStr} to {weekDates[6].dateStr})
+                </span>
+              </div>
+
+              {/* Grid Header */}
+              <div style={{ minWidth: 700 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '60px repeat(7, 1fr)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 8 }}>
                   <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>TIME</div>
-                  {DAYS.map(d => (
-                    <div key={d.value} style={{
-                      fontSize: 13,
-                      fontWeight: 700,
-                      color: d.value === selectedDayIndex ? 'var(--accent-amber)' : 'var(--text-primary)',
-                      textAlign: 'center'
-                    }}>
-                      {d.label}
-                    </div>
-                  ))}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '60px repeat(7, 1fr)', position: 'relative', height: 900 }}>
-                  <div style={{ position: 'relative', height: 900 }}>
-                    {HOURS.map(hour => (
-                      <div key={hour} style={{ height: 60, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)', paddingTop: 4 }}>
-                        {hour < 10 ? `0${hour}:00` : `${hour}:00`}
-                      </div>
-                    ))}
-                  </div>
-
-                  {DAYS.map(day => {
-                    const dayClassList = classes.filter(c => c.day_of_week === day.value);
-                    const isSelected = day.value === selectedDayIndex;
-
+                  {weekDates.map(w => {
+                    const isToday = w.dateStr === formatDateKey(now);
                     return (
-                      <div key={day.value} style={{
-                        position: 'relative',
-                        height: 900,
-                        borderLeft: '1px solid var(--border-subtle)',
-                        backgroundColor: isSelected ? 'rgba(245, 158, 11, 0.02)' : 'transparent'
-                      }}>
-                        {HOURS.map(hour => (
-                          <div key={hour} style={{ height: 60, borderTop: '1px solid var(--border-subtle)' }} />
-                        ))}
-
-                        {dayClassList.map(item => {
-                          const blockStyle = getBlockStyle(item.start_time, item.end_time);
-                          return (
-                            <div
-                              key={item.id}
-                              style={{
-                                position: 'absolute',
-                                left: 3,
-                                right: 3,
-                                ...blockStyle,
-                                backgroundColor: 'var(--bg-canvas)',
-                                border: '1px solid var(--border-medium)',
-                                borderLeft: '4px solid var(--accent-amber)',
-                                borderRadius: 'var(--radius-sm)',
-                                padding: 8,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                justifyContent: 'space-between',
-                                boxShadow: 'var(--shadow-sm)',
-                                zIndex: 10,
-                                overflow: 'hidden'
-                              }}
-                            >
-                              <div>
-                                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {item.subject}
-                                </div>
-                                <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
-                                  {item.room && `Room ${item.room}`}
-                                </div>
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-                                <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--accent-teal)' }}>
-                                  {item.start_time}-{item.end_time}
-                                </span>
-
-                                <div style={{ display: 'flex', gap: 4 }}>
-                                  <button onClick={() => { setEditingClass(item); setPrefilledData(null); setIsModalOpen(true); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-                                    <Edit2 size={12} />
-                                  </button>
-                                  <button onClick={() => handleDelete(item.id, item.subject)} style={{ background: 'transparent', border: 'none', color: '#EF4444', cursor: 'pointer' }}>
-                                    <Trash2 size={12} />
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
+                      <div key={w.dateStr} style={{ textAlign: 'center' }}>
+                        <div style={{ fontSize: 12, fontWeight: 800, color: isToday ? 'var(--accent-amber)' : 'var(--text-primary)' }}>
+                          {w.shortName}
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                          {w.dateObj.getDate()}
+                        </div>
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Grid Body */}
+                <div style={{ position: 'relative', height: 900 }}>
+                  {/* Time Row Lines */}
+                  {HOURS.map((hour, i) => (
+                    <div
+                      key={hour}
+                      style={{
+                        position: 'absolute',
+                        top: `${i * 60}px`,
+                        left: 0,
+                        right: 0,
+                        height: 60,
+                        borderBottom: '1px solid var(--border-subtle)',
+                        display: 'grid',
+                        gridTemplateColumns: '60px repeat(7, 1fr)',
+                        alignItems: 'start'
+                      }}
+                    >
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)', transform: 'translateY(-6px)' }}>
+                        {hour < 10 ? `0${hour}:00` : `${hour}:00`}
+                      </span>
+                      {Array.from({ length: 7 }).map((_, colIdx) => (
+                        <div key={colIdx} style={{ borderLeft: '1px solid var(--border-subtle)', height: '100%' }} />
+                      ))}
+                    </div>
+                  ))}
+
+                  {/* Class Event Cards Filtered by Exact Date */}
+                  <div style={{ position: 'absolute', top: 0, left: 60, right: 0, bottom: 0, display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)' }}>
+                    {weekDates.map((w, colIdx) => {
+                      const dayClassList = classes.filter(c => isClassOnDate(c, w.dateObj));
+                      const dayExamList = exams.filter(e => e.exam_date === w.dateStr);
+
+                      return (
+                        <div key={w.dateStr} style={{ position: 'relative', height: '100%', borderLeft: '1px solid transparent' }}>
+                          {/* Class Events */}
+                          {dayClassList.map(item => {
+                            const blockStyle = getBlockStyle(item.start_time, item.end_time);
+                            return (
+                              <div
+                                key={item.id}
+                                style={{
+                                  position: 'absolute',
+                                  left: 3,
+                                  right: 3,
+                                  ...blockStyle,
+                                  backgroundColor: 'var(--bg-canvas)',
+                                  border: '1px solid var(--border-medium)',
+                                  borderLeft: '4px solid #F59E0B',
+                                  borderRadius: 'var(--radius-sm)',
+                                  padding: 8,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  justifyContent: 'space-between',
+                                  boxShadow: 'var(--shadow-sm)',
+                                  zIndex: 10,
+                                  overflow: 'hidden'
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontSize: 12, fontWeight: 800, color: '#F59E0B' }}>
+                                    CLASS {item.repeat_type === 'WEEKLY' ? '(Weekly)' : ''}
+                                  </div>
+                                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
+                                    {item.subject}
+                                  </div>
+                                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                                    {item.room && `Room ${item.room}`}
+                                  </div>
+                                </div>
+
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+                                  <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--accent-teal)' }}>
+                                    {item.start_time}-{item.end_time}
+                                  </span>
+
+                                  <div style={{ display: 'flex', gap: 4 }}>
+                                    <button onClick={() => { setEditingClass(item); setPrefilledData(null); setIsModalOpen(true); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                                      <Edit2 size={12} />
+                                    </button>
+                                    <button onClick={() => handleDelete(item.id, item.subject)} style={{ background: 'transparent', border: 'none', color: '#EF4444', cursor: 'pointer' }}>
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {/* Exam Events in Week Grid */}
+                          {dayExamList.map(item => {
+                            const [eH, eM] = (item.exam_time || '09:00').split(':').map(Number);
+                            const top = Math.max(0, (eH - 8) * 60 + eM);
+                            return (
+                              <div
+                                key={item.id}
+                                style={{
+                                  position: 'absolute',
+                                  left: 3,
+                                  right: 3,
+                                  top: `${top}px`,
+                                  height: '50px',
+                                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                                  border: '1px solid #10B981',
+                                  borderLeft: '4px solid #10B981',
+                                  borderRadius: 'var(--radius-sm)',
+                                  padding: 6,
+                                  zIndex: 12,
+                                  overflow: 'hidden'
+                                }}
+                              >
+                                <div style={{ fontSize: 11, fontWeight: 800, color: '#10B981' }}>EXAM: {item.subject}</div>
+                                <div style={{ fontSize: 10, color: 'var(--text-primary)' }}>{item.exam_time || '09:00'} {item.room ? `• Room ${item.room}` : ''}</div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
           )}
 
-          {/* DAY VIEW (VERTICAL SINGLE DAY TIMELINE) */}
+          {/* DAY VIEW (DETAILED SCHEDULE TIMELINE) */}
           {viewMode === 'day' && (
             <div style={{ maxWidth: 750, margin: '0 auto' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
                 <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent-amber)' }}>
-                  {DAYS.find(d => d.value === selectedDayIndex)?.label}'s Detailed Schedule
+                  Schedule for {selectedDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                   {selectedDayClasses.length} {selectedDayClasses.length === 1 ? 'Class' : 'Classes'} Scheduled
@@ -569,15 +657,15 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
               {selectedDayExams.length > 0 && (
                 <div style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {selectedDayExams.map(ex => (
-                    <div key={ex.id} style={{ padding: '10px 16px', backgroundColor: 'var(--accent-teal-subtle)', border: '1px solid var(--accent-teal)', borderRadius: 'var(--radius-md)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div key={ex.id} style={{ padding: '12px 18px', backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid #10B981', borderRadius: 'var(--radius-md)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <Award size={18} color="var(--accent-teal)" />
+                        <Award size={20} color="#10B981" />
                         <div>
-                          <strong style={{ color: 'var(--accent-teal)', fontSize: 14 }}>{ex.subject}: {ex.exam_name}</strong>
-                          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Time: {ex.exam_time} • Room {ex.room || 'TBA'}</div>
+                          <strong style={{ color: '#10B981', fontSize: 15 }}>{ex.subject}: {ex.exam_name}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>Time: {ex.exam_time} • Room {ex.room || 'TBA'}</div>
                         </div>
                       </div>
-                      <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--accent-teal)', textTransform: 'uppercase' }}>Exam Milestone</span>
+                      <span style={{ fontSize: 11, fontWeight: 800, color: '#10B981', textTransform: 'uppercase' }}>🟢 EXAM MILESTONE</span>
                     </div>
                   ))}
                 </div>
@@ -594,16 +682,19 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
                         justifyContent: 'space-between',
                         padding: '18px 24px',
                         backgroundColor: 'var(--bg-canvas)',
-                        borderLeft: '4px solid var(--accent-amber)',
+                        borderLeft: '4px solid #F59E0B',
                         borderRadius: 'var(--radius-md)',
                         border: '1px solid var(--border-medium)',
                         boxShadow: 'var(--shadow-sm)'
                       }}
                     >
                       <div>
+                        <div style={{ fontSize: 12, fontWeight: 800, color: '#F59E0B', marginBottom: 2 }}>
+                          🟡 CLASS {item.repeat_type === 'WEEKLY' ? '(Weekly Recurring)' : '(One-time Event)'}
+                        </div>
                         <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>{item.subject}</div>
                         <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
-                          {item.teacher && `Prof. ${item.teacher}`} {item.room && ` • Room ${item.room}`}
+                          {item.room && `Room ${item.room}`}
                         </div>
                       </div>
 
@@ -613,27 +704,27 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
                         </span>
 
                         <div style={{ display: 'flex', gap: 8 }}>
-                          <button
-                            onClick={() => {
-                              if (onNavigateToFocus) onNavigateToFocus('focus', item.subject);
-                            }}
-                            style={{
-                              backgroundColor: 'var(--accent-amber-subtle)',
-                              color: 'var(--accent-amber)',
-                              border: '1px solid var(--accent-amber)',
-                              padding: '6px 12px',
-                              borderRadius: 'var(--radius-sm)',
-                              fontSize: 11,
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 4
-                            }}
-                          >
-                            <Play size={12} />
-                            <span>FOCUS</span>
-                          </button>
+                          {onNavigateToFocus && (
+                            <button
+                              onClick={() => onNavigateToFocus('focus', item.subject)}
+                              style={{
+                                backgroundColor: 'var(--accent-amber-subtle)',
+                                color: 'var(--accent-amber)',
+                                border: '1px solid var(--accent-amber)',
+                                padding: '6px 12px',
+                                borderRadius: 'var(--radius-sm)',
+                                fontSize: 11,
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 4
+                              }}
+                            >
+                              <Play size={12} />
+                              <span>FOCUS</span>
+                            </button>
+                          )}
 
                           <button onClick={() => { setEditingClass(item); setPrefilledData(null); setIsModalOpen(true); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
                             <Edit2 size={16} />
@@ -648,30 +739,34 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
                   ))}
                 </div>
               ) : (
-                <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
-                  No classes scheduled for {DAYS.find(d => d.value === selectedDayIndex)?.label}.
+                <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-surface)', borderRadius: 'var(--radius-lg)' }}>
+                  No classes scheduled for {selectedDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}.
                 </div>
               )}
             </div>
           )}
 
-          {/* MONTH VIEW (FULL 7-COLUMN MONTH GRID) */}
+          {/* MONTH VIEW (CALENDAR CELL WORKLOAD SUMMARY) */}
           {viewMode === 'month' && (
-            <div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent-amber)', marginBottom: 16 }}>
-                Full Monthly Calendar Overview — {monthName}
+            <div style={{
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-lg)',
+              padding: 24
+            }}>
+              <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent-amber)', marginBottom: 20 }}>
+                Monthly Academic Calendar — {monthName}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8 }}>
                 {DAYS.map(d => (
-                  <div key={d.value} style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center', paddingBottom: 6 }}>
-                    {d.label}
+                  <div key={d.value} style={{ textAlign: 'center', fontSize: 12, fontWeight: 800, color: 'var(--accent-amber)', paddingBottom: 8 }}>
+                    {d.short}
                   </div>
                 ))}
 
                 {monthGrid.map((cell, idx) => {
                   const events = getDayEvents(cell.date);
-                  const isSelected = formatDateKey(cell.date) === formatDateKey(selectedDate);
                   const isToday = formatDateKey(cell.date) === formatDateKey(now);
 
                   return (
@@ -682,40 +777,33 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
                         setViewMode('day');
                       }}
                       style={{
-                        minHeight: 80,
-                        backgroundColor: 'var(--bg-canvas)',
-                        border: isSelected ? '2px solid var(--accent-amber)' : '1px solid var(--border-subtle)',
+                        backgroundColor: isToday ? 'rgba(245, 158, 11, 0.08)' : (cell.isCurrentMonth ? 'var(--bg-canvas)' : 'rgba(0, 0, 0, 0.2)'),
+                        border: isToday ? '2px solid var(--accent-amber)' : '1px solid var(--border-subtle)',
                         borderRadius: 'var(--radius-md)',
                         padding: 8,
+                        minHeight: 90,
+                        opacity: cell.isCurrentMonth ? 1 : 0.4,
+                        cursor: 'pointer',
                         display: 'flex',
                         flexDirection: 'column',
-                        justifyContent: 'space-between',
-                        cursor: 'pointer',
-                        opacity: cell.isCurrentMonth ? 1 : 0.4
+                        gap: 4
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: 12, fontWeight: isToday || isSelected ? 800 : 600, color: isToday ? 'var(--accent-teal)' : 'var(--text-primary)' }}>
-                          {cell.date.getDate()}
-                        </span>
-                        {isToday && <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--accent-teal)', textTransform: 'uppercase' }}>TODAY</span>}
+                      <div style={{ fontSize: 12, fontWeight: 800, color: isToday ? 'var(--accent-amber)' : 'var(--text-primary)' }}>
+                        {cell.date.getDate()}
                       </div>
 
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
-                        {events.classes.slice(0, 2).map((c, i) => (
-                          <div key={i} style={{ fontSize: 10, fontWeight: 700, backgroundColor: 'var(--accent-amber-subtle)', color: 'var(--accent-amber)', padding: '2px 5px', borderRadius: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {c.subject}
-                          </div>
-                        ))}
-                        {events.classes.length > 2 && (
-                          <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>+{events.classes.length - 2} more</span>
-                        )}
-                        {events.exams.map((ex, i) => (
-                          <div key={i} style={{ fontSize: 10, fontWeight: 700, backgroundColor: 'var(--accent-teal-subtle)', color: 'var(--accent-teal)', padding: '2px 5px', borderRadius: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            EXAM: {ex.subject}
-                          </div>
-                        ))}
-                      </div>
+                      {events.classes.map(c => (
+                        <div key={c.id} style={{ fontSize: 10, fontWeight: 700, padding: '2px 4px', backgroundColor: '#F59E0B', color: '#000', borderRadius: 2, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                          🟡 {c.subject}
+                        </div>
+                      ))}
+
+                      {events.exams.map(e => (
+                        <div key={e.id} style={{ fontSize: 10, fontWeight: 700, padding: '2px 4px', backgroundColor: '#10B981', color: '#000', borderRadius: 2, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                          🟢 {e.subject}
+                        </div>
+                      ))}
                     </div>
                   );
                 })}
@@ -723,30 +811,17 @@ export const TimetablePage = ({ onTimetableUpdated, onNavigateToFocus }) => {
             </div>
           )}
 
-          {classes.length === 0 && (
-            <div className="horizon-empty-state" style={{ padding: '60px 20px', backgroundColor: 'var(--bg-surface)', borderRadius: 'var(--radius-lg)' }}>
-              <BookOpen size={44} color="var(--accent-amber)" />
-              <div className="empty-title">Your academic calendar is yours to build</div>
-              <div className="empty-desc">
-                No classes scheduled yet. Start by anchoring your first class.
-              </div>
-              <button className="btn-primary" onClick={() => { setEditingClass(null); setPrefilledData(null); setIsModalOpen(true); }} style={{ marginTop: 12 }}>
-                <Plus size={16} />
-                <span>+ Anchor First Class</span>
-              </button>
-            </div>
-          )}
         </div>
       </div>
 
       <TimetableModal
         isOpen={isModalOpen}
-        onClose={() => { setIsModalOpen(false); setPrefilledData(null); }}
-        onSaved={() => {
-          loadData();
+        onClose={() => setIsModalOpen(false)}
+        onSaved={async () => {
+          await loadData();
           if (onTimetableUpdated) onTimetableUpdated();
         }}
-        initialClass={editingClass || prefilledData}
+        initialClass={editingClass}
       />
     </div>
   );

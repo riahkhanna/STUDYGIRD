@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { API_BASE } from '../config/api';
 import { X } from 'lucide-react';
 
 const EXAM_TYPES = ['Midterm', 'Final', 'Internal', 'Practical', 'Viva', 'Assignment', 'Other'];
@@ -51,10 +52,10 @@ export const ExamModal = ({ isOpen, onClose, onSaved, initialExam = null }) => {
 
     try {
       setLoading(true);
-      const url = initialExam ? `/api/exams/${initialExam.id}` : '/api/exams';
+      const endpoint = initialExam ? `/api/exams/${initialExam.id}` : '/api/exams';
       const method = initialExam ? 'PUT' : 'POST';
 
-      const res = await fetch(url, {
+      const res = await fetch(`${API_BASE}${endpoint}`, {
         method,
         headers: {
           'Content-Type': 'application/json',

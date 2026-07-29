@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { API_BASE } from '../config/api';
 import { 
   CheckSquare, Plus, Edit2, Trash2, CheckCircle2, Circle, AlertCircle, 
-  Clock, Calendar as CalendarIcon, Sparkles, Filter, Play, Award, LayoutGrid, ListFilter, Grid
+  Clock, Calendar as CalendarIcon, Sparkles, Filter, Play, Award, LayoutGrid, ListFilter, Grid, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { TaskModal } from './TaskModal';
 
-const DAYS = [
+const DAYS_OF_WEEK = [
   { value: 1, label: 'Monday', short: 'Mon' },
   { value: 2, label: 'Tuesday', short: 'Tue' },
   { value: 3, label: 'Wednesday', short: 'Wed' },
@@ -16,6 +17,50 @@ const DAYS = [
   { value: 0, label: 'Sunday', short: 'Sun' },
 ];
 
+// Strict Date Normalizer (converts any valid date format to YYYY-MM-DD in local time)
+const normalizeDateStr = (rawDate) => {
+  if (!rawDate) return null;
+  const str = String(rawDate).trim();
+  if (!str) return null;
+
+  // Handle YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return str;
+  }
+
+  // Handle DD/MM/YYYY or MM/DD/YYYY
+  if (str.includes('/')) {
+    const parts = str.split('/');
+    if (parts.length === 3 && parts[2].length === 4) {
+      const p1 = parts[0].padStart(2, '0');
+      const p2 = parts[1].padStart(2, '0');
+      const p3 = parts[2];
+      return Number(p1) > 12 ? `${p3}-${p2}-${p1}` : `${p3}-${p2}-${p1}`;
+    }
+  }
+
+  const d = new Date(str);
+  if (!isNaN(d.getTime())) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  return null;
+};
+
+// Helper to format Date object into YYYY-MM-DD in local time
+const getLocalDateStr = (dObj) => {
+  if (!dObj) return '';
+  const d = new Date(dObj);
+  if (isNaN(d.getTime())) return '';
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
   const { token } = useAuth();
   const [tasks, setTasks] = useState([]);
@@ -24,19 +69,19 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
   const [loading, setLoading] = useState(true);
 
   // Planner View Perspective: 'day' | 'week' | 'month'
-  const [viewPerspective, setViewPerspective] = useState('day');
+  const [viewPerspective, setViewPerspective] = useState('week');
   const [selectedDate, setSelectedDate] = useState(new Date());
 
   // Task Filters
-  const [statusFilter, setStatusFilter] = useState('All'); // 'All' | 'Today' | 'In Progress' | 'Upcoming' | 'Overdue' | 'Completed'
+  const [statusFilter, setStatusFilter] = useState('All'); // 'All' | 'Pending' | 'In Progress' | 'Completed'
   const [priorityFilter, setPriorityFilter] = useState('All');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
 
-  // Quick Add
+  // Quick Add State
   const [quickTitle, setQuickTitle] = useState('');
-  const [quickDueDate, setQuickDueDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [quickDueDate, setQuickDueDate] = useState(() => getLocalDateStr(new Date()));
   const [quickLoading, setQuickLoading] = useState(false);
 
   useEffect(() => {
@@ -47,9 +92,9 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
     try {
       setLoading(true);
       const [tasksRes, classesRes, examsRes] = await Promise.all([
-        fetch('/api/tasks', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/timetable', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/exams', { headers: { Authorization: `Bearer ${token}` } })
+        fetch(`${API_BASE}/api/tasks`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_BASE}/api/timetable`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_BASE}/api/exams`, { headers: { Authorization: `Bearer ${token}` } })
       ]);
 
       if (tasksRes.ok) setTasks(await tasksRes.json());
@@ -68,7 +113,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
 
     try {
       setQuickLoading(true);
-      const res = await fetch('/api/tasks', {
+      const res = await fetch(`${API_BASE}/api/tasks`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -85,7 +130,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
 
       if (res.ok) {
         setQuickTitle('');
-        loadPlannerData();
+        await loadPlannerData();
         if (onTasksUpdated) onTasksUpdated();
       }
     } catch (err) {
@@ -104,10 +149,9 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
     else if (current === 'Completed') nextStatus = 'Pending';
 
     try {
-      // Optimistic update
       setTasks(prev => prev.map(t => t.id === task.id ? { ...t, status: nextStatus, is_completed: nextStatus === 'Completed' ? 1 : 0 } : t));
 
-      const res = await fetch(`/api/tasks/${task.id}/status`, {
+      const res = await fetch(`${API_BASE}/api/tasks/${task.id}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -132,7 +176,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
     if (!confirmDelete) return;
 
     try {
-      const res = await fetch(`/api/tasks/${taskId}`, {
+      const res = await fetch(`${API_BASE}/api/tasks/${taskId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -149,27 +193,21 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
     }
   };
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateStr(new Date());
 
-  const getTaskGroup = (t) => {
-    const taskStatus = t.status || (t.is_completed ? 'Completed' : 'Pending');
-    if (taskStatus === 'Completed') return 'Completed';
-    if (taskStatus === 'In Progress') return 'In Progress';
-    if (t.due_date === todayStr) return 'Today';
-    if (t.due_date < todayStr) return 'Overdue';
-    return 'Upcoming';
-  };
-
-  // Filter Tasks
+  // Filter Tasks based on dropdown controls
   const filteredTasks = tasks.filter(t => {
-    const group = getTaskGroup(t);
-    if (statusFilter !== 'All' && group !== statusFilter) return false;
+    const taskStatus = t.status || (t.is_completed ? 'Completed' : 'Pending');
+    if (statusFilter !== 'All' && taskStatus !== statusFilter) return false;
     if (priorityFilter !== 'All' && t.priority !== priorityFilter) return false;
     return true;
   });
 
   // Calculate Metrics for Today
-  const todayTasks = tasks.filter(t => t.due_date === todayStr);
+  const todayTasks = tasks.filter(t => {
+    const tDate = normalizeDateStr(t.due_date);
+    return tDate && tDate === todayStr;
+  });
   const todayCompletedCount = todayTasks.filter(t => t.status === 'Completed' || t.is_completed).length;
   const todayInProgressCount = todayTasks.filter(t => t.status === 'In Progress').length;
   const todayTotalCount = todayTasks.length;
@@ -177,19 +215,104 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
   const todayProgressPercent = todayTotalCount > 0 ? Math.round((todayCompletedCount / todayTotalCount) * 100) : 0;
 
   // Day Chronological Merged Stream for Selected Date
-  const selectedDateStr = selectedDate.toISOString().split('T')[0];
+  const selectedDateStr = getLocalDateStr(selectedDate);
   const selectedDayOfWeek = selectedDate.getDay();
 
   const selectedClasses = classes.filter(c => c.day_of_week === selectedDayOfWeek);
-  const selectedTasks = tasks.filter(t => t.due_date === selectedDateStr);
-  const selectedExams = exams.filter(e => e.exam_date === selectedDateStr);
+  const selectedDayTasks = filteredTasks.filter(t => {
+    const tDate = normalizeDateStr(t.due_date);
+    const selDate = normalizeDateStr(selectedDateStr);
+    return tDate && selDate && tDate === selDate;
+  });
+  const selectedExams = exams.filter(e => {
+    const eDate = normalizeDateStr(e.exam_date);
+    const selDate = normalizeDateStr(selectedDateStr);
+    return eDate && selDate && eDate === selDate;
+  });
 
-  // Merge items into chronological timeline
   const mergedDayItems = [
     ...selectedClasses.map(c => ({ type: 'class', time: c.start_time, endTime: c.end_time, title: c.subject, data: c })),
-    ...selectedTasks.map(t => ({ type: 'task', time: t.due_time || '23:59', title: t.title, data: t })),
+    ...selectedDayTasks.map(t => ({ type: 'task', time: t.due_time || '23:59', title: t.title, data: t })),
     ...selectedExams.map(e => ({ type: 'exam', time: e.exam_time || '09:00', title: e.subject + ': ' + e.exam_name, data: e }))
   ].sort((a, b) => a.time.localeCompare(b.time));
+
+  // Date Navigation Helpers
+  const changeDateByDays = (days) => {
+    const next = new Date(selectedDate);
+    next.setDate(next.getDate() + days);
+    setSelectedDate(next);
+  };
+
+  const changeDateByWeeks = (weeks) => {
+    const next = new Date(selectedDate);
+    next.setDate(next.getDate() + (weeks * 7));
+    setSelectedDate(next);
+  };
+
+  const changeDateByMonths = (months) => {
+    const next = new Date(selectedDate);
+    next.setMonth(next.getMonth() + months);
+    setSelectedDate(next);
+  };
+
+  // Week Grid Dates Calculation (Monday to Sunday)
+  const getWeekDates = (currentDate) => {
+    const d = new Date(currentDate);
+    const day = d.getDay(); // 0 is Sunday
+    const diffToMon = d.getDate() - day + (day === 0 ? -6 : 1);
+    const monday = new Date(d.getFullYear(), d.getMonth(), diffToMon);
+
+    return Array.from({ length: 7 }).map((_, i) => {
+      const dayDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      return {
+        dateObj: dayDate,
+        dateStr: getLocalDateStr(dayDate),
+        dayName: DAYS_OF_WEEK[(i + 1) % 7].label,
+        shortName: DAYS_OF_WEEK[(i + 1) % 7].short,
+        dayOfWeek: dayDate.getDay()
+      };
+    });
+  };
+
+  const weekDates = getWeekDates(selectedDate);
+
+  // Month Grid Calculation
+  const getMonthGridDates = (currentDate) => {
+    const year = currentDate.getFullYear();
+    const month = currentDate.getMonth();
+
+    const firstDayOfMonth = new Date(year, month, 1);
+    const lastDayOfMonth = new Date(year, month + 1, 0);
+
+    const startingDayOfWeek = firstDayOfMonth.getDay(); // 0 is Sunday
+    const totalDaysInMonth = lastDayOfMonth.getDate();
+
+    const grid = [];
+    
+    // Fill previous month trailing days
+    const prevMonthLastDay = new Date(year, month, 0).getDate();
+    for (let i = startingDayOfWeek - 1; i >= 0; i--) {
+      const d = new Date(year, month - 1, prevMonthLastDay - i);
+      grid.push({ dateObj: d, dateStr: getLocalDateStr(d), isCurrentMonth: false });
+    }
+
+    // Fill current month days
+    for (let i = 1; i <= totalDaysInMonth; i++) {
+      const d = new Date(year, month, i);
+      grid.push({ dateObj: d, dateStr: getLocalDateStr(d), isCurrentMonth: true });
+    }
+
+    // Fill next month leading days to complete grid
+    const remainingCells = (grid.length > 35 ? 42 : 35) - grid.length;
+    for (let i = 1; i <= remainingCells; i++) {
+      const d = new Date(year, month + 1, i);
+      grid.push({ dateObj: d, dateStr: getLocalDateStr(d), isCurrentMonth: false });
+    }
+
+    return grid;
+  };
+
+  const monthGrid = getMonthGridDates(selectedDate);
 
   const renderTaskCard = (task) => {
     const taskStatus = task.status || (task.is_completed ? 'Completed' : 'Pending');
@@ -202,7 +325,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '16px 20px',
+          padding: '14px 18px',
           backgroundColor: taskStatus === 'In Progress' ? 'rgba(245, 158, 11, 0.06)' : 'var(--bg-surface)',
           border: '1px solid var(--border-medium)',
           borderLeft: `4px solid ${
@@ -235,7 +358,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
 
           <div>
             <div style={{
-              fontSize: 16,
+              fontSize: 15,
               fontWeight: 700,
               color: 'var(--text-primary)',
               textDecoration: taskStatus === 'Completed' ? 'line-through' : 'none'
@@ -252,7 +375,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
                 backgroundColor: 'var(--bg-canvas)',
                 border: '1px solid var(--border-subtle)'
               }}>
-                {task.category}
+                {task.category || 'Assignment'}
               </span>
 
               <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: isOverdue ? '#EF4444' : 'var(--text-secondary)' }}>
@@ -314,7 +437,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
   };
 
   return (
-    <div className="cinematic-dashboard-container" style={{ gap: 28 }}>
+    <div className="cinematic-dashboard-container" style={{ gap: 24 }}>
       {/* 1. TOP HEADER & PERSPECTIVE SWITCHER */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
         <div>
@@ -329,7 +452,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
         </div>
 
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-          {/* Day / Week / Month Perspective Switcher */}
+          {/* View Perspective Switcher */}
           <div style={{
             display: 'flex',
             backgroundColor: 'var(--bg-surface)',
@@ -343,7 +466,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
               style={{ padding: '6px 14px', fontSize: 13 }}
             >
               <ListFilter size={14} />
-              <span>Day Planner</span>
+              <span>Day View</span>
             </button>
             <button
               className={`nav-link ${viewPerspective === 'week' ? 'active' : ''}`}
@@ -351,7 +474,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
               style={{ padding: '6px 14px', fontSize: 13 }}
             >
               <LayoutGrid size={14} />
-              <span>Week Planner</span>
+              <span>Week View</span>
             </button>
             <button
               className={`nav-link ${viewPerspective === 'month' ? 'active' : ''}`}
@@ -359,7 +482,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
               style={{ padding: '6px 14px', fontSize: 13 }}
             >
               <Grid size={14} />
-              <span>Month Planner</span>
+              <span>Month View</span>
             </button>
           </div>
 
@@ -370,44 +493,91 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
         </div>
       </div>
 
-      {/* 2. PLANNER SUMMARY STRIP */}
+      {/* 2. DATE NAVIGATION & FILTER CONTROLS */}
       <div style={{
-        backgroundColor: 'var(--bg-surface)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-lg)',
-        padding: '18px 24px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         flexWrap: 'wrap',
-        gap: 20
+        gap: 16,
+        backgroundColor: 'var(--bg-surface)',
+        border: '1px solid var(--border-subtle)',
+        borderRadius: 'var(--radius-lg)',
+        padding: '14px 20px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
-          <div>
-            <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>TODAY's WORKLOAD</div>
-            <div style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 800, color: 'var(--text-primary)' }}>
-              {todayTotalCount} Tasks • {selectedClasses.length} Classes
-            </div>
-          </div>
+        {/* Date Navigator Controls */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button
+            onClick={() => {
+              if (viewPerspective === 'day') changeDateByDays(-1);
+              else if (viewPerspective === 'week') changeDateByWeeks(-1);
+              else changeDateByMonths(-1);
+            }}
+            className="btn-secondary"
+            style={{ padding: '6px 10px' }}
+            title="Previous"
+          >
+            <ChevronLeft size={16} />
+          </button>
 
-          <div style={{ borderLeft: '1px solid var(--border-subtle)', paddingLeft: 24, display: 'flex', gap: 16 }}>
-            <div>
-              <div style={{ fontSize: 11, color: 'var(--accent-amber)', fontWeight: 800 }}>{todayInProgressCount} IN PROGRESS</div>
-              <div style={{ fontSize: 11, color: 'var(--accent-mint)', fontWeight: 800 }}>{todayCompletedCount} COMPLETED</div>
-            </div>
-            <div>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 700 }}>{todayRemainingCount} REMAINING</div>
-            </div>
-          </div>
+          <button
+            onClick={() => setSelectedDate(new Date())}
+            className="btn-secondary"
+            style={{ padding: '6px 14px', fontSize: 13, fontWeight: 700 }}
+          >
+            Today
+          </button>
+
+          <button
+            onClick={() => {
+              if (viewPerspective === 'day') changeDateByDays(1);
+              else if (viewPerspective === 'week') changeDateByWeeks(1);
+              else changeDateByMonths(1);
+            }}
+            className="btn-secondary"
+            style={{ padding: '6px 10px' }}
+            title="Next"
+          >
+            <ChevronRight size={16} />
+          </button>
+
+          <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-primary)', marginLeft: 8 }}>
+            {viewPerspective === 'day' && selectedDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}
+            {viewPerspective === 'week' && `Week of ${weekDates[0].dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - ${weekDates[6].dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}
+            {viewPerspective === 'month' && selectedDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1, maxWidth: 320 }}>
-          <div style={{ flex: 1, height: 8, backgroundColor: 'var(--bg-canvas)', borderRadius: 'var(--radius-full)', overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
-            <div style={{ height: '100%', width: `${todayProgressPercent}%`, backgroundColor: 'var(--accent-amber)', borderRadius: 'var(--radius-full)' }} />
+        {/* Status & Priority Filter Controls */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
+            <Filter size={14} />
+            <span>Filter:</span>
           </div>
-          <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, color: 'var(--accent-amber)' }}>
-            {todayProgressPercent}%
-          </span>
+
+          <select
+            className="form-input"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ padding: '6px 12px', fontSize: 13, width: 130 }}
+          >
+            <option value="All">All Statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Completed">Completed</option>
+          </select>
+
+          <select
+            className="form-input"
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            style={{ padding: '6px 12px', fontSize: 13, width: 130 }}
+          >
+            <option value="All">All Priorities</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
+          </select>
         </div>
       </div>
 
@@ -447,7 +617,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
 
       {/* 4. PERSPECTIVE VIEW RENDERER */}
       
-      {/* DAY PLANNER PERSPECTIVE (CHRONOLOGICAL MERGED STREAM) */}
+      {/* DAY PLANNER PERSPECTIVE */}
       {viewPerspective === 'day' && (
         <div style={{
           backgroundColor: 'var(--bg-surface)',
@@ -509,7 +679,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
             </div>
           ) : (
             <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
-              No classes, tasks, or exams scheduled for this date.
+              No classes, tasks, or exams scheduled for {selectedDateStr}.
             </div>
           )}
         </div>
@@ -525,45 +695,94 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
           overflowX: 'auto'
         }}>
           <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent-amber)', marginBottom: 20 }}>
-            Weekly Planner Perspective (Classes, Tasks & Exam Deadlines)
+            Weekly Planner Grid
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 12, minWidth: 900 }}>
-            {DAYS.map(day => {
-              const dayClassesList = classes.filter(c => c.day_of_week === day.value);
-              const dayTasksList = tasks.filter(t => {
-                const tDate = new Date(t.due_date);
-                return tDate.getDay() === day.value;
+            {weekDates.map(w => {
+              const dayClassesList = classes.filter(c => c.day_of_week === w.dayOfWeek);
+              const dayTasksList = filteredTasks.filter(t => {
+                const tDate = normalizeDateStr(t.due_date);
+                const colDate = normalizeDateStr(w.dateStr);
+                return Boolean(tDate && colDate && tDate === colDate);
               });
+              const dayExamsList = exams.filter(e => {
+                const eDate = normalizeDateStr(e.exam_date);
+                const colDate = normalizeDateStr(w.dateStr);
+                return Boolean(eDate && colDate && eDate === colDate);
+              });
+              const isToday = w.dateStr === todayStr;
 
               return (
-                <div key={day.value} style={{
-                  backgroundColor: 'var(--bg-canvas)',
-                  border: '1px solid var(--border-subtle)',
+                <div key={w.dateStr} style={{
+                  backgroundColor: isToday ? 'rgba(245, 158, 11, 0.04)' : 'var(--bg-canvas)',
+                  border: isToday ? '2px solid var(--accent-amber)' : '1px solid var(--border-subtle)',
                   borderRadius: 'var(--radius-md)',
                   padding: 12,
-                  minHeight: 320,
+                  minHeight: 340,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 10
                 }}>
-                  <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--accent-amber)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 6 }}>
-                    {day.label}
+                  <div style={{
+                    fontSize: 13,
+                    fontWeight: 800,
+                    color: isToday ? 'var(--accent-amber)' : 'var(--text-primary)',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    paddingBottom: 6,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                  }}>
+                    <span>{w.shortName}</span>
+                    <span style={{ fontSize: 11, opacity: 0.8 }}>{w.dateObj.getDate()}</span>
                   </div>
 
                   {/* Classes */}
                   {dayClassesList.map(c => (
-                    <div key={c.id} style={{ fontSize: 11, fontWeight: 700, padding: '4px 8px', backgroundColor: 'var(--accent-amber-subtle)', color: 'var(--accent-amber)', borderRadius: 4, borderLeft: '3px solid var(--accent-amber)' }}>
+                    <div key={c.id} style={{ fontSize: 11, fontWeight: 700, padding: '6px 8px', backgroundColor: 'var(--accent-amber-subtle)', color: 'var(--accent-amber)', borderRadius: 4, borderLeft: '3px solid var(--accent-amber)' }}>
                       CLASS: {c.subject} ({c.start_time})
                     </div>
                   ))}
 
-                  {/* Tasks */}
-                  {dayTasksList.map(t => (
-                    <div key={t.id} style={{ fontSize: 11, fontWeight: 700, padding: '4px 8px', backgroundColor: 'rgba(16, 185, 129, 0.12)', color: 'var(--accent-mint)', borderRadius: 4, borderLeft: '3px solid var(--accent-mint)', textDecoration: t.is_completed ? 'line-through' : 'none' }}>
-                      TASK: {t.title}
+                  {/* Exams */}
+                  {dayExamsList.map(e => (
+                    <div key={e.id} style={{ fontSize: 11, fontWeight: 700, padding: '6px 8px', backgroundColor: 'rgba(20, 184, 166, 0.12)', color: 'var(--accent-teal)', borderRadius: 4, borderLeft: '3px solid var(--accent-teal)' }}>
+                      EXAM: {e.subject}
                     </div>
                   ))}
+
+                  {/* Tasks (STRICT SINGLE DATE ISOLATION) */}
+                  {dayTasksList.map(t => {
+                    const taskStatus = t.status || (t.is_completed ? 'Completed' : 'Pending');
+                    return (
+                      <div
+                        key={t.id}
+                        onClick={() => handleStatusCycle(t)}
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: '6px 8px',
+                          backgroundColor: taskStatus === 'Completed' ? 'rgba(16, 185, 129, 0.12)' : (taskStatus === 'In Progress' ? 'rgba(245, 158, 11, 0.12)' : 'var(--bg-surface)'),
+                          color: taskStatus === 'Completed' ? 'var(--accent-mint)' : (taskStatus === 'In Progress' ? 'var(--accent-amber)' : 'var(--text-primary)'),
+                          borderRadius: 4,
+                          border: '1px solid var(--border-subtle)',
+                          borderLeft: `3px solid ${taskStatus === 'Completed' ? 'var(--accent-mint)' : (taskStatus === 'In Progress' ? 'var(--accent-amber)' : 'var(--border-medium)')}`,
+                          cursor: 'pointer',
+                          textDecoration: taskStatus === 'Completed' ? 'line-through' : 'none'
+                        }}
+                        title="Click to cycle status"
+                      >
+                        TASK: {t.title} {t.due_time ? `(${t.due_time})` : ''}
+                      </div>
+                    );
+                  })}
+
+                  {dayClassesList.length === 0 && dayTasksList.length === 0 && dayExamsList.length === 0 && (
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', marginTop: 20 }}>
+                      No items
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -571,7 +790,7 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
         </div>
       )}
 
-      {/* MONTH PLANNER PERSPECTIVE */}
+      {/* MONTH PLANNER PERSPECTIVE (FULL CALENDAR GRID) */}
       {viewPerspective === 'month' && (
         <div style={{
           backgroundColor: 'var(--bg-surface)',
@@ -580,16 +799,96 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
           padding: 24
         }}>
           <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent-amber)', marginBottom: 20 }}>
-            Monthly Workload & Deadline Grid
+            Monthly Workload & Task Calendar — {selectedDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {filteredTasks.length > 0 ? (
-              filteredTasks.map(renderTaskCard)
-            ) : (
-              <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
-                No tasks match your selected filter criteria.
+          {/* Month Calendar Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8 }}>
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+              <div key={d} style={{ textAlign: 'center', fontSize: 12, fontWeight: 800, color: 'var(--accent-amber)', paddingBottom: 8 }}>
+                {d}
               </div>
+            ))}
+
+            {monthGrid.map((cell, idx) => {
+              const dayTasksList = filteredTasks.filter(t => {
+                const tDate = normalizeDateStr(t.due_date);
+                const cellDate = normalizeDateStr(cell.dateStr);
+                return Boolean(tDate && cellDate && tDate === cellDate);
+              });
+              const dayExamsList = exams.filter(e => {
+                const eDate = normalizeDateStr(e.exam_date);
+                const cellDate = normalizeDateStr(cell.dateStr);
+                return Boolean(eDate && cellDate && eDate === cellDate);
+              });
+              const isToday = cell.dateStr === todayStr;
+
+              return (
+                <div
+                  key={idx}
+                  onClick={() => {
+                    setSelectedDate(cell.dateObj);
+                    setViewPerspective('day');
+                  }}
+                  style={{
+                    backgroundColor: isToday ? 'rgba(245, 158, 11, 0.08)' : (cell.isCurrentMonth ? 'var(--bg-canvas)' : 'rgba(0, 0, 0, 0.2)'),
+                    border: isToday ? '2px solid var(--accent-amber)' : '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: 8,
+                    minHeight: 90,
+                    opacity: cell.isCurrentMonth ? 1 : 0.4,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 800, color: isToday ? 'var(--accent-amber)' : 'var(--text-primary)' }}>
+                    {cell.dateObj.getDate()}
+                  </div>
+
+                  {dayExamsList.map(e => (
+                    <div key={e.id} style={{ fontSize: 10, fontWeight: 700, padding: '2px 4px', backgroundColor: 'var(--accent-teal)', color: '#000', borderRadius: 2, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                      {e.subject}
+                    </div>
+                  ))}
+
+                  {dayTasksList.map(t => {
+                    const taskStatus = t.status || (t.is_completed ? 'Completed' : 'Pending');
+                    return (
+                      <div key={t.id} style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        padding: '2px 4px',
+                        backgroundColor: taskStatus === 'Completed' ? 'var(--accent-mint)' : (taskStatus === 'In Progress' ? 'var(--accent-amber)' : 'var(--bg-surface)'),
+                        color: taskStatus === 'Pending' ? 'var(--text-primary)' : '#000000',
+                        borderRadius: 2,
+                        overflow: 'hidden',
+                        whiteSpace: 'nowrap',
+                        textOverflow: 'ellipsis',
+                        textDecoration: taskStatus === 'Completed' ? 'line-through' : 'none'
+                      }}>
+                        {t.title} {t.due_time ? `(${t.due_time})` : ''}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* List of Tasks for Selected Month below Grid */}
+          <div style={{ marginTop: 24 }}>
+            <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 14 }}>
+              All Tasks for {selectedDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} ({filteredTasks.length})
+            </div>
+
+            {filteredTasks.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {filteredTasks.map(renderTaskCard)}
+              </div>
+            ) : (
+              <div style={{ color: 'var(--text-secondary)', fontSize: 14 }}>No tasks found for this month.</div>
             )}
           </div>
         </div>
@@ -598,8 +897,8 @@ export const TasksPage = ({ onTasksUpdated, onNavigateToFocus }) => {
       <TaskModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        onSaved={() => {
-          loadPlannerData();
+        onSaved={async () => {
+          await loadPlannerData();
           if (onTasksUpdated) onTasksUpdated();
         }}
         initialTask={editingTask}

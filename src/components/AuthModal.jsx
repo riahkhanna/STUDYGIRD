@@ -45,10 +45,10 @@ export const AuthModal = () => {
         await register(name, email, password);
       }
     } catch (err) {
-      const msg = err.message || '';
-      if (msg.includes('401') || msg.includes('Invalid credentials') || msg.includes('incorrect')) {
+      const msg = (err.message || '').toLowerCase();
+      if (msg.includes('invalid') || msg.includes('incorrect') || msg.includes('401') || msg.includes('credentials')) {
         setLocalError('Email or password is incorrect.');
-      } else if (msg.includes('already registered') || msg.includes('exists')) {
+      } else if (msg.includes('already') || msg.includes('exists')) {
         setLocalError('An account with this email address already exists.');
       } else {
         setLocalError('Unable to sign you in right now. Please try again.');

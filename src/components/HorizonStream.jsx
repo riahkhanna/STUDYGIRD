@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { API_BASE } from '../config/api';
 import { Play, Plus, Clock, Award, Flame, ArrowRight, Calendar, Sparkles, CheckSquare, CheckCircle2 } from 'lucide-react';
 
 export const HorizonStream = ({ onOpenAddClass, onOpenAddExam, onNavigate }) => {
@@ -24,10 +25,10 @@ export const HorizonStream = ({ onOpenAddClass, onOpenAddExam, onNavigate }) => 
   const loadDashboardData = async () => {
     try {
       const [classesRes, examsRes, analyticsRes, tasksRes] = await Promise.all([
-        fetch('/api/timetable', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/exams', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/focus/analytics', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/tasks', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_BASE}/api/timetable`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_BASE}/api/exams`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_BASE}/api/focus/analytics`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_BASE}/api/tasks`, { headers: { Authorization: `Bearer ${token}` } }),
       ]);
 
       if (classesRes.ok) setClasses(await classesRes.json());

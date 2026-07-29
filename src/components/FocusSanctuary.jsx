@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { API_BASE } from '../config/api';
 import { playAlarmChime, requestNotificationPermission, sendDesktopNotification } from '../utils/audio';
 import { Play, Pause, RotateCcw, Coffee, Sparkles, Clock } from 'lucide-react';
 
@@ -75,7 +76,7 @@ export const FocusSanctuary = ({ onFocusCompleted, userSubjects = [], initialSub
 
   useEffect(() => {
     if (token) {
-      fetch('/api/tasks', { headers: { Authorization: `Bearer ${token}` } })
+      fetch(`${API_BASE}/api/tasks`, { headers: { Authorization: `Bearer ${token}` } })
         .then(res => res.ok ? res.json() : [])
         .then(data => {
           const pending = data.filter(t => !t.is_completed);
@@ -146,7 +147,7 @@ export const FocusSanctuary = ({ onFocusCompleted, userSubjects = [], initialSub
 
       if (token) {
         try {
-          await fetch('/api/focus/session', {
+          await fetch(`${API_BASE}/api/focus/session`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',

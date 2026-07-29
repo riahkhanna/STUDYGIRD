@@ -10,6 +10,7 @@ import { FocusSanctuary } from './components/FocusSanctuary';
 import { ExamsPage } from './components/ExamsPage';
 import { TasksPage } from './components/TasksPage';
 import { AuthModal } from './components/AuthModal';
+import { API_BASE } from './config/api';
 
 const MainApp = () => {
   const { user, token, loading } = useAuth();
@@ -20,7 +21,7 @@ const MainApp = () => {
 
   const loadUserSubjects = () => {
     if (token) {
-      fetch('/api/timetable', { headers: { Authorization: `Bearer ${token}` } })
+      fetch(`${API_BASE}/api/timetable`, { headers: { Authorization: `Bearer ${token}` } })
         .then(res => res.ok ? res.json() : [])
         .then(data => {
           const uniqueSubjects = Array.from(new Set(data.map(c => c.subject.trim()).filter(Boolean)));

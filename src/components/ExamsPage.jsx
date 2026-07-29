@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { API_BASE } from '../config/api';
 import { 
   Award, Plus, Edit2, Trash2, Calendar, Clock, MapPin, Sparkles, Play, ChevronLeft, ChevronRight
 } from 'lucide-react';
@@ -31,7 +32,7 @@ export const ExamsPage = ({ onNavigateToFocus }) => {
   const loadExams = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/exams', {
+      const res = await fetch(`${API_BASE}/api/exams`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
@@ -49,7 +50,7 @@ export const ExamsPage = ({ onNavigateToFocus }) => {
     try {
       setExams(prev => prev.map(e => e.id === examId ? { ...e, status: newStatus } : e));
 
-      const res = await fetch(`/api/exams/${examId}/status`, {
+      const res = await fetch(`${API_BASE}/api/exams/${examId}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -70,7 +71,7 @@ export const ExamsPage = ({ onNavigateToFocus }) => {
     if (!confirmDelete) return;
 
     try {
-      const res = await fetch(`/api/exams/${id}`, {
+      const res = await fetch(`${API_BASE}/api/exams/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -549,12 +550,12 @@ export const ExamsPage = ({ onNavigateToFocus }) => {
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <select
                         className="form-select"
                         value={exam.status || 'Awaiting Result'}
                         onChange={(e) => handleUpdateStatus(exam.id, e.target.value)}
-                        style={{ padding: '4px 10px', fontSize: 12, fontWeight: 700, width: 150 }}
+                        style={{ padding: '4px 10px', fontSize: 12, fontWeight: 700, width: 140 }}
                       >
                         <option value="Awaiting Result">Awaiting Result</option>
                         <option value="Passed">Passed</option>
@@ -562,7 +563,11 @@ export const ExamsPage = ({ onNavigateToFocus }) => {
                         <option value="Completed">Completed</option>
                       </select>
 
-                      <button onClick={() => handleDelete(exam.id, exam.subject)} style={{ background: 'transparent', border: 'none', color: '#EF4444', cursor: 'pointer' }}>
+                      <button onClick={() => { setEditingExam(exam); setIsModalOpen(true); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }} title="Edit Exam">
+                        <Edit2 size={14} />
+                      </button>
+
+                      <button onClick={() => handleDelete(exam.id, exam.subject)} style={{ background: 'transparent', border: 'none', color: '#EF4444', cursor: 'pointer' }} title="Delete Exam">
                         <Trash2 size={14} />
                       </button>
                     </div>

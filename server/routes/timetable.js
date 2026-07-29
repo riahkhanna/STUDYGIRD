@@ -58,20 +58,29 @@ router.get('/:id', (req, res) => {
 // POST new class
 router.post('/', (req, res) => {
   try {
-    const { subject, teacher, room, day_of_week, start_time, end_time } = req.body;
+    const { subject, teacher, room, day_of_week, start_time, end_time, class_date, repeat_type, event_type } = req.body;
 
-    if (!subject || !subject.trim() || day_of_week === undefined || !start_time || !end_time) {
-      return res.status(400).json({ error: 'Subject, day of week, start time, and end time are required.' });
+    if (!subject || !subject.trim() || !start_time || !end_time) {
+      return res.status(400).json({ error: 'Subject, start time, and end time are required.' });
     }
 
     if (!isValidTimeRange(start_time, end_time)) {
       return res.status(400).json({ error: 'Start time must be before end time.' });
     }
 
+    let calculatedDayOfWeek = day_of_week !== undefined ? parseInt(day_of_week, 10) : 1;
+    if (class_date) {
+      const parts = class_date.split('-');
+      if (parts.length === 3) {
+        const dObj = new Date(parts[0], parts[1] - 1, parts[2]);
+        calculatedDayOfWeek = dObj.getDay();
+      }
+    }
+
     const classId = randomUUID();
     const stmt = db.prepare(`
-      INSERT INTO timetable_classes (id, user_id, subject, teacher, room, day_of_week, start_time, end_time)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO timetable_classes (id, user_id, subject, teacher, room, day_of_week, start_time, end_time, class_date, repeat_type, event_type)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     stmt.run(
@@ -80,9 +89,12 @@ router.post('/', (req, res) => {
       subject.trim(),
       (teacher || '').trim(),
       (room || '').trim(),
-      parseInt(day_of_week, 10),
+      calculatedDayOfWeek,
       start_time.trim(),
-      end_time.trim()
+      end_time.trim(),
+      (class_date || '').trim(),
+      repeat_type || 'NONE',
+      event_type || 'class'
     );
 
     const newClass = db.prepare('SELECT * FROM timetable_classes WHERE id = ?').get(classId);
@@ -97,7 +109,7 @@ router.post('/', (req, res) => {
 router.put('/:id', (req, res) => {
   try {
     const { id } = req.params;
-    const { subject, teacher, room, day_of_week, start_time, end_time } = req.body;
+    const { subject, teacher, room, day_of_week, start_time, end_time, class_date, repeat_type, event_type } = req.body;
 
     // Check if class exists globally
     const existing = db.prepare('SELECT user_id FROM timetable_classes WHERE id = ?').get(id);
@@ -110,17 +122,26 @@ router.put('/:id', (req, res) => {
       return res.status(403).json({ error: 'Access denied. You do not own this class.' });
     }
 
-    if (!subject || !subject.trim() || day_of_week === undefined || !start_time || !end_time) {
-      return res.status(400).json({ error: 'Subject, day of week, start time, and end time are required.' });
+    if (!subject || !subject.trim() || !start_time || !end_time) {
+      return res.status(400).json({ error: 'Subject, start time, and end time are required.' });
     }
 
     if (!isValidTimeRange(start_time, end_time)) {
       return res.status(400).json({ error: 'Start time must be before end time.' });
     }
 
+    let calculatedDayOfWeek = day_of_week !== undefined ? parseInt(day_of_week, 10) : 1;
+    if (class_date) {
+      const parts = class_date.split('-');
+      if (parts.length === 3) {
+        const dObj = new Date(parts[0], parts[1] - 1, parts[2]);
+        calculatedDayOfWeek = dObj.getDay();
+      }
+    }
+
     const stmt = db.prepare(`
       UPDATE timetable_classes
-      SET subject = ?, teacher = ?, room = ?, day_of_week = ?, start_time = ?, end_time = ?
+      SET subject = ?, teacher = ?, room = ?, day_of_week = ?, start_time = ?, end_time = ?, class_date = ?, repeat_type = ?, event_type = ?
       WHERE id = ? AND user_id = ?
     `);
 
@@ -128,9 +149,12 @@ router.put('/:id', (req, res) => {
       subject.trim(),
       (teacher || '').trim(),
       (room || '').trim(),
-      parseInt(day_of_week, 10),
+      calculatedDayOfWeek,
       start_time.trim(),
       end_time.trim(),
+      (class_date || '').trim(),
+      repeat_type || 'NONE',
+      event_type || 'class',
       id,
       req.user.id
     );

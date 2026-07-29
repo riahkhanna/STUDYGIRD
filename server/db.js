@@ -102,6 +102,24 @@ try {
   // Column already exists
 }
 
+try {
+  db.exec("ALTER TABLE timetable_classes ADD COLUMN class_date TEXT;");
+} catch (e) {
+  // Column already exists
+}
+
+try {
+  db.exec("ALTER TABLE timetable_classes ADD COLUMN repeat_type TEXT DEFAULT 'NONE';");
+} catch (e) {
+  // Column already exists
+}
+
+try {
+  db.exec("ALTER TABLE timetable_classes ADD COLUMN event_type TEXT DEFAULT 'class';");
+} catch (e) {
+  // Column already exists
+}
+
 console.log(`Connected to SQLite database at ${dbPath} using native node:sqlite`);
 
 module.exports = db;

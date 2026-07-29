@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { API_BASE } from '../config/api';
 import { X } from 'lucide-react';
 
-const PRIORITIES = ['Low', 'Medium', 'High'];
-const CATEGORIES = ['Assignment', 'Practical', 'Revision', 'Project', 'Personal', 'Other'];
+const PRIORITIES = ['High', 'Medium', 'Low'];
+const CATEGORIES = ['Assignment', 'Project', 'Reading', 'Revision', 'Administrative', 'Other'];
 const STATUSES = ['Pending', 'In Progress', 'Completed'];
 
 export const TaskModal = ({ isOpen, onClose, onSaved, initialTask = null }) => {
@@ -11,7 +12,7 @@ export const TaskModal = ({ isOpen, onClose, onSaved, initialTask = null }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState('');
-  const [dueTime, setDueTime] = useState('');
+  const [dueTime, setDueTime] = useState('23:59');
   const [priority, setPriority] = useState('Medium');
   const [category, setCategory] = useState('Assignment');
   const [status, setStatus] = useState('Pending');
@@ -23,16 +24,16 @@ export const TaskModal = ({ isOpen, onClose, onSaved, initialTask = null }) => {
       setTitle(initialTask.title || '');
       setDescription(initialTask.description || '');
       setDueDate(initialTask.due_date || '');
-      setDueTime(initialTask.due_time || '');
+      setDueTime(initialTask.due_time || '23:59');
       setPriority(initialTask.priority || 'Medium');
       setCategory(initialTask.category || 'Assignment');
-      setStatus(initialTask.status || (initialTask.is_completed ? 'Completed' : 'Pending'));
+      setStatus(initialTask.status || 'Pending');
     } else {
       setTitle('');
       setDescription('');
       const todayStr = new Date().toISOString().split('T')[0];
       setDueDate(todayStr);
-      setDueTime('');
+      setDueTime('23:59');
       setPriority('Medium');
       setCategory('Assignment');
       setStatus('Pending');
@@ -53,10 +54,10 @@ export const TaskModal = ({ isOpen, onClose, onSaved, initialTask = null }) => {
 
     try {
       setLoading(true);
-      const url = initialTask ? `/api/tasks/${initialTask.id}` : '/api/tasks';
+      const endpoint = initialTask ? `/api/tasks/${initialTask.id}` : '/api/tasks';
       const method = initialTask ? 'PUT' : 'POST';
 
-      const res = await fetch(url, {
+      const res = await fetch(`${API_BASE}${endpoint}`, {
         method,
         headers: {
           'Content-Type': 'application/json',
