@@ -2,7 +2,7 @@ const { DatabaseSync } = require('node:sqlite');
 const path = require('path');
 const fs = require('fs');
 
-const dataDir = path.join(__dirname, '..', 'data');
+const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
@@ -102,6 +102,6 @@ try {
   // Column already exists
 }
 
-console.log('Connected to SQLite database using native node:sqlite');
+console.log(`Connected to SQLite database at ${dbPath} using native node:sqlite`);
 
 module.exports = db;
