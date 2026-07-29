@@ -257,7 +257,7 @@ export const HorizonStream = ({ onOpenAddClass, onOpenAddExam, onNavigate }) => 
                   <Flame size={12} /> STREAK
                 </div>
                 <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
-                  {analytics.streakDays}d
+                  {analytics.streakDays || 0}d
                 </div>
               </div>
 
@@ -266,7 +266,7 @@ export const HorizonStream = ({ onOpenAddClass, onOpenAddExam, onNavigate }) => 
                   <Clock size={12} /> HOURS
                 </div>
                 <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
-                  {analytics.totalHours}h
+                  {analytics.todayHours !== undefined ? `${analytics.todayHours}h` : `${analytics.totalHours || '0.0'}h`}
                 </div>
               </div>
 
@@ -275,7 +275,7 @@ export const HorizonStream = ({ onOpenAddClass, onOpenAddExam, onNavigate }) => 
                   <CheckCircle2 size={12} /> SESSIONS
                 </div>
                 <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
-                  {analytics.totalSessions}
+                  {analytics.todaySessions !== undefined ? analytics.todaySessions : (analytics.totalSessions || 0)}
                 </div>
               </div>
             </div>

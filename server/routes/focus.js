@@ -56,14 +56,14 @@ router.get('/analytics', (req, res) => {
     const todayStats = db.prepare(`
       SELECT COUNT(*) as today_sessions, COALESCE(SUM(duration_minutes), 0) as today_minutes
       FROM focus_sessions
-      WHERE user_id = ? AND (DATE(completed_at, 'localtime') = DATE('now', 'localtime') OR DATE(completed_at) = ?)
-    `).get(userId, todayStr);
+      WHERE user_id = ? AND (DATE(completed_at) = ? OR completed_at LIKE ?)
+    `).get(userId, todayStr, `${todayStr}%`);
 
-    // Fetch distinct active study dates in local time ordered descending for streak calculation
+    // Fetch distinct active study dates ordered descending for streak calculation
     const activeRows = db.prepare(`
-      SELECT DISTINCT DATE(completed_at, 'localtime') as study_date
+      SELECT DISTINCT DATE(completed_at) as study_date
       FROM focus_sessions
-      WHERE user_id = ?
+      WHERE user_id = ? AND completed_at IS NOT NULL
       ORDER BY study_date DESC
     `).all(userId);
 
@@ -102,24 +102,19 @@ router.get('/analytics', (req, res) => {
     const todayMins = todayStats.today_minutes || 0;
     const todaySessions = todayStats.today_sessions || 0;
 
-    // Readable today hours formatting
-    let todayHoursFormatted = '0.0h';
-    if (todayMins > 0) {
-      if (todayMins < 60) {
-        todayHoursFormatted = `${todayMins}m`;
-      } else {
-        const hrs = Math.floor(todayMins / 60);
-        const remMins = todayMins % 60;
-        todayHoursFormatted = remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
-      }
+    // Readable today hours formatting (e.g. 0.4h for 25 mins)
+    const todayHoursNum = (todayMins / 60).toFixed(1);
+    let todayHoursFormatted = `${todayHoursNum}h`;
+    if (todayMins > 0 && todayMins < 60) {
+      todayHoursFormatted = `${todayMins}m (${todayHoursNum}h)`;
     }
 
     // Weekly distribution (last 7 days)
     const weeklyActivity = db.prepare(`
-      SELECT DATE(completed_at, 'localtime') as date, COALESCE(SUM(duration_minutes), 0) as minutes
+      SELECT DATE(completed_at) as date, COALESCE(SUM(duration_minutes), 0) as minutes
       FROM focus_sessions
-      WHERE user_id = ? AND completed_at >= DATE('now', '-6 days', 'localtime')
-      GROUP BY DATE(completed_at, 'localtime')
+      WHERE user_id = ? AND completed_at >= DATE('now', '-6 days')
+      GROUP BY DATE(completed_at)
       ORDER BY date ASC
     `).all(userId);
 
@@ -138,7 +133,7 @@ router.get('/analytics', (req, res) => {
       totalHours: (totals.total_minutes / 60).toFixed(1),
       todayMinutes: todayMins,
       todaySessions: todaySessions,
-      todayHours: (todayMins / 60).toFixed(1),
+      todayHours: todayHoursNum,
       todayHoursFormatted,
       streakDays: streak,
       weeklyActivity,
