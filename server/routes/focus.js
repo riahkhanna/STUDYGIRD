@@ -37,53 +37,59 @@ router.post('/session', (req, res) => {
 router.get('/analytics', (req, res) => {
   try {
     const userId = req.user.id;
-    const todayStr = new Date().toISOString().split('T')[0];
+    
+    // Compute local today's date string (YYYY-MM-DD)
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const todayStr = `${year}-${month}-${day}`;
 
-    // Total focus minutes & session count
+    // Total focus minutes & session count across all time
     const totals = db.prepare(`
       SELECT COUNT(*) as total_sessions, COALESCE(SUM(duration_minutes), 0) as total_minutes
       FROM focus_sessions
       WHERE user_id = ?
     `).get(userId);
 
-    // Today's focus minutes
+    // Today's focus minutes & sessions count (local date matching)
     const todayStats = db.prepare(`
-      SELECT COALESCE(SUM(duration_minutes), 0) as today_minutes
+      SELECT COUNT(*) as today_sessions, COALESCE(SUM(duration_minutes), 0) as today_minutes
       FROM focus_sessions
-      WHERE user_id = ? AND DATE(completed_at) = ?
+      WHERE user_id = ? AND (DATE(completed_at, 'localtime') = DATE('now', 'localtime') OR DATE(completed_at) = ?)
     `).get(userId, todayStr);
 
-    // This week's focus minutes (last 7 days)
-    const weekStats = db.prepare(`
-      SELECT COALESCE(SUM(duration_minutes), 0) as week_minutes
-      FROM focus_sessions
-      WHERE user_id = ? AND completed_at >= DATE('now', '-6 days')
-    `).get(userId);
-
-    // Fetch distinct active study dates ordered descending for streak calculation
-    const activeDates = db.prepare(`
-      SELECT DISTINCT DATE(completed_at) as study_date
+    // Fetch distinct active study dates in local time ordered descending for streak calculation
+    const activeRows = db.prepare(`
+      SELECT DISTINCT DATE(completed_at, 'localtime') as study_date
       FROM focus_sessions
       WHERE user_id = ?
       ORDER BY study_date DESC
     `).all(userId);
 
-    // Calculate streak
+    const activeDates = activeRows.map(r => r.study_date).filter(Boolean);
+
+    // Calculate consecutive study streak based on actual focus sessions
     let streak = 0;
     if (activeDates.length > 0) {
-      const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
-      const yesterdayStr = yesterday.toISOString().split('T')[0];
+      const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      const yYear = yesterday.getFullYear();
+      const yMonth = String(yesterday.getMonth() + 1).padStart(2, '0');
+      const yDay = String(yesterday.getDate()).padStart(2, '0');
+      const yesterdayStr = `${yYear}-${yMonth}-${yDay}`;
 
-      let hasToday = activeDates.some(d => d.study_date === todayStr);
-      let hasYesterday = activeDates.some(d => d.study_date === yesterdayStr);
+      const hasToday = activeDates.includes(todayStr);
+      const hasYesterday = activeDates.includes(yesterdayStr);
 
       if (hasToday || hasYesterday) {
-        let checkDate = new Date(hasToday ? todayStr : yesterdayStr);
+        let checkDate = new Date(hasToday ? now.getFullYear() : yesterday.getFullYear(), hasToday ? now.getMonth() : yesterday.getMonth(), hasToday ? now.getDate() : yesterday.getDate());
         while (true) {
-          const checkStr = checkDate.toISOString().split('T')[0];
-          const exists = activeDates.some(d => d.study_date === checkStr);
-          if (exists) {
+          const cYear = checkDate.getFullYear();
+          const cMonth = String(checkDate.getMonth() + 1).padStart(2, '0');
+          const cDay = String(checkDate.getDate()).padStart(2, '0');
+          const checkStr = `${cYear}-${cMonth}-${cDay}`;
+
+          if (activeDates.includes(checkStr)) {
             streak++;
             checkDate.setDate(checkDate.getDate() - 1);
           } else {
@@ -93,12 +99,27 @@ router.get('/analytics', (req, res) => {
       }
     }
 
+    const todayMins = todayStats.today_minutes || 0;
+    const todaySessions = todayStats.today_sessions || 0;
+
+    // Readable today hours formatting
+    let todayHoursFormatted = '0.0h';
+    if (todayMins > 0) {
+      if (todayMins < 60) {
+        todayHoursFormatted = `${todayMins}m`;
+      } else {
+        const hrs = Math.floor(todayMins / 60);
+        const remMins = todayMins % 60;
+        todayHoursFormatted = remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+      }
+    }
+
     // Weekly distribution (last 7 days)
     const weeklyActivity = db.prepare(`
-      SELECT DATE(completed_at) as date, COALESCE(SUM(duration_minutes), 0) as minutes
+      SELECT DATE(completed_at, 'localtime') as date, COALESCE(SUM(duration_minutes), 0) as minutes
       FROM focus_sessions
-      WHERE user_id = ? AND completed_at >= DATE('now', '-6 days')
-      GROUP BY DATE(completed_at)
+      WHERE user_id = ? AND completed_at >= DATE('now', '-6 days', 'localtime')
+      GROUP BY DATE(completed_at, 'localtime')
       ORDER BY date ASC
     `).all(userId);
 
@@ -115,8 +136,10 @@ router.get('/analytics', (req, res) => {
       totalSessions: totals.total_sessions || 0,
       totalMinutes: totals.total_minutes || 0,
       totalHours: (totals.total_minutes / 60).toFixed(1),
-      todayMinutes: todayStats.today_minutes || 0,
-      weekMinutes: weekStats.week_minutes || 0,
+      todayMinutes: todayMins,
+      todaySessions: todaySessions,
+      todayHours: (todayMins / 60).toFixed(1),
+      todayHoursFormatted,
       streakDays: streak,
       weeklyActivity,
       recentSessions

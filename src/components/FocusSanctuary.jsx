@@ -199,7 +199,33 @@ export const FocusSanctuary = ({ onFocusCompleted, userSubjects = [], initialSub
     setStatus(STATUSES.RUNNING);
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
+    // If resetting an active or paused Focus session with >= 1 min of study done, log partial time
+    if (mode === MODES.FOCUS && (status === STATUSES.RUNNING || status === STATUSES.PAUSED) && token) {
+      const initialMs = selectedDurationMins * 60 * 1000;
+      const elapsedMs = initialMs - remainingMs;
+      const elapsedMins = Math.round(elapsedMs / 60000);
+
+      if (elapsedMins >= 1) {
+        try {
+          await fetch(`${API_BASE}/api/focus/session`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({
+              duration_minutes: elapsedMins,
+              subject: subject || 'General Study'
+            })
+          });
+          if (onFocusCompleted) onFocusCompleted();
+        } catch (err) {
+          console.error('Failed to log partial focus session:', err);
+        }
+      }
+    }
+
     setTargetEndTimestamp(null);
     setStatus(STATUSES.IDLE);
     setSavedFocusState(null);
